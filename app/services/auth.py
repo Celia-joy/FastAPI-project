@@ -15,10 +15,13 @@ SECRET_KEY = os.getenv("SECRET_KEY")
 ALGORITHM = os.getenv("ALGORITHM")
 
 if not SECRET_KEY:
-    raise RunTimeError("SECRET_KEY is missing from environment variables")
+    raise RuntimeError("SECRET_KEY is missing from environment variables")
+
+if not ALGORITHM: 
+    raise RuntimeError("Algorithm is missing from environment variables.")
 
 if ALGORITHM != "HS256":
-    raise RunTimeError("Unsupported JWT algorithm")
+    raise RuntimeError("Unsupported JWT algorithm")
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/login")
 PASSWORD_RESET_TOKEN_EXPIRE_MINUTES = 15
@@ -89,10 +92,14 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         payload = jwt.decode(
             token,
             SECRET_KEY,
-            algorithms=[ALGORITHM]
+            algorithms=[ALGORITHM],
+            options={
+                "require" : ["exp", "sub", "type", "ver"]
+            }
         )
         email = payload.get("sub")
         token_type = payload.get("type")
+        token_version = payload.get("ver")
 
         if token_type != "access":
             raise HTTPException(
@@ -101,18 +108,26 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
                 headers={"WWW-Authenticate" : "Bearer"}
             )
 
-        if email is None:
+        
+        if not isinstance(email, str) or not email.strip():
             raise HTTPException(
                 status_code=401,
                 detail="Invalid token",
-                headers={"WWW-Authenticate": "Bearer"}
+                headers={"WWW-Authenticate" : "Bearer"}
+            )
+
+        if type(token_version) is not int:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid token version",
+                headers={"WWW-Authenticate" : "Bearer"}
             )
     
     except jwt.ExpiredSignatureError:
         raise HTTPException(
             status_code=401,
             detail="Token has expired",
-            header={"WWW-Authenticate": "Bearer"}
+            headers={"WWW-Authenticate": "Bearer"}
         )
 
     except jwt.InvalidTokenError: 
@@ -130,7 +145,15 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
             status_code = 401,
             detail = "User not found",
             headers={"WWW-Authenticate": "Bearer"}
-        )    
+        )   
+
+    if token_version != user.token_version:
+        raise HTTPException(
+            status_code = 401,
+            detail = "Token has been invalidated. Please login in again",
+            headers={"WWW-Authenticate" : "Bearer"}
+        )
+
     return user
 
 def require_role(required_role: str):
