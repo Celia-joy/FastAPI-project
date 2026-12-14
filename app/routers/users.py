@@ -1,5 +1,6 @@
 import jwt
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from app.limiter import limiter
 from app.schemas.user import (
     UserCreate,
     UserResponse,
@@ -37,6 +38,7 @@ from app.services.email import send_password_reset_email
 
 router = APIRouter()
 
+
 """
 @router.get("/users")
 def get_users():
@@ -70,7 +72,8 @@ def create_user(user: UserCreate, db: Session = Depends(get_db)):
     }
 
 @router.post("/login", response_model=Token)
-def login(user_data: UserLogin, db: Session = Depends(get_db)):
+@limiter.limit("5/minute")
+def login(request: Request, user_data: UserLogin, db: Session = Depends(get_db)):   
     user = db.query(User).filter(User.email == user_data.email).first()
     if user is None:
         raise HTTPException(
@@ -204,13 +207,15 @@ def refresh_access_token(
     }
 
 @router.post("/forgot-password")
+@limiter.limit("3/hour")
 def forgot_password(
-    request: ForgotPasswordRequest,
+    request: Request,
+    reset_request: ForgotPasswordRequest,
     db: Session = Depends(get_db)
 ):
 
     user = db.query(User).filter(
-        User.email == request.email
+        User.email == reset_request.email
     ).first()
 
     generic_response = {
@@ -270,13 +275,15 @@ def forgot_password(
     return generic_response
 
 @router.post("/reset-password")
+@limiter.limit("5/hour")
 def reset_password(
-    request: ResetPasswordRequest,
+    request: Request,
+    reset_request: ResetPasswordRequest,
     db: Session = Depends(get_db)
 ):
     try:
         payload = jwt.decode(
-            request.token,
+            reset_request.token,
             SECRET_KEY,
             algorithms=[ALGORITHM]
         )
@@ -331,7 +338,7 @@ def reset_password(
         )
 
     if verify_password(
-        request.new_password,
+        reset_request.new_password,
         user.password
     ):
 
