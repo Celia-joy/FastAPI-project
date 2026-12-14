@@ -17,3 +17,9 @@ class User(Base):
         default="student",
         nullable=False
     )
+
+    token_version: Mapped[int] = mapped_column(
+        Integer,
+        default=1,
+        nullable=False
+    )

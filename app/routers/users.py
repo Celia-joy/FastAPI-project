@@ -32,7 +32,7 @@ from app.services.auth import (
     SECRET_KEY,
     ALGORITHM
 )
-
+from app.services.email import send_password_reset_email
 
 
 router = APIRouter()
@@ -85,10 +85,13 @@ def login(user_data: UserLogin, db: Session = Depends(get_db)):
         )
     
     access_token = create_access_token({
-        "sub" : user.email
+        "sub" : user.email,
+        "ver" : user.token_version
     })
+
     refresh_token, jti, expires_at = create_refresh_token({
-        "sub" : user.email
+        "sub" : user.email,
+        "ver" : user.token_version
     })
 
     db_refresh_token = RefreshToken(
@@ -171,8 +174,14 @@ def refresh_access_token(
 
     stored_token.revoked = True   
 
-    new_access_token = create_access_token({"sub": user.email})
-    new_refresh_token, new_jti, new_expires_at = create_refresh_token({"sub": user.email})
+    new_access_token = create_access_token({
+        "sub": user.email,
+        "ver" : user.token_version
+    })
+
+    new_refresh_token, new_jti, new_expires_at = create_refresh_token({
+        "sub": user.email
+    })
 
     db_new_token = RefreshToken(
         jti=new_jti,
@@ -204,10 +213,15 @@ def forgot_password(
         User.email == request.email
     ).first()
 
+    generic_response = {
+        "message" : (
+            "If the account exists, a password reset"
+            "request has been created."
+        )
+    }
+
     if not user:
-        return {
-            "message": "If the account exists, a password reset request has been created."
-        }
+        return generic_response
 
     previous_tokens = db.query(PasswordResetToken).filter(
         PasswordResetToken.user_id == user.id,
@@ -235,10 +249,25 @@ def forgot_password(
         db.rollback()
         raise
 
-    return {
-        "message" : "If the account exists, a password reset request has been created.",
-        "development_reset_token" : token
-    }
+    try:
+        send_password_reset_email(
+            recipient_email=user.email,
+            reset_token=token
+        )
+    except Exception:
+        try:
+            reset_record.used = True
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+
+        raise HTTPException(
+            status_code=503,
+            detail="Password reset email could not be sent. Please try again."
+        )
+
+    return generic_response
 
 @router.post("/reset-password")
 def reset_password(
@@ -313,6 +342,7 @@ def reset_password(
 
     user.password = hash_password(request.new_password)
     stored_token.used = True
+    user.token_version += 1
 
     active_tokens = db.query(RefreshToken).filter(
         RefreshToken.user_id == user.id,
@@ -425,6 +455,7 @@ def change_password(
     current_user.password = hash_password(
         password_data.new_password
     )
+    current_user.token_version += 1
 
     active_tokens = db.query(RefreshToken).filter(
         RefreshToken.user_id == current_user.id,
