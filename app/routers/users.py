@@ -34,6 +34,7 @@ from app.services.auth import (
     ALGORITHM
 )
 from app.services.email import send_password_reset_email
+from sqlalchemy.exc import SQLAlchemyError
 
 
 router = APIRouter()
@@ -47,7 +48,7 @@ def get_users():
     }
 """
 
-@router.post("/users", response_model=UserCreateResponse)
+@router.post("/users", response_model=UserCreateResponse, status_code=201)
 def create_user(user: UserCreate, db: Session = Depends(get_db)):
 
     existingUser = db.query(User).filter(User.email == user.email).first()
@@ -63,9 +64,16 @@ def create_user(user: UserCreate, db: Session = Depends(get_db)):
         age=user.age,
         password=hashed_password
     )
+
     db.add(db_user)
-    db.commit()
-    db.refresh(db_user)
+
+    try:
+        db.commit()
+        db.refresh(db_user)
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+
     return {
         "message" : "User created successfully",
         "user" : db_user
@@ -564,7 +572,12 @@ def update_user (
     for key, value in update_data.items():
         setattr(user, key, value)
 
-    db.commit()
+    try:
+        db.commit()      
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+
     db.refresh(user)
     return user
 
@@ -581,8 +594,15 @@ def delete_user(
             status_code=404,
             detail="User not found"
         )
+
     db.delete(user)
-    db.commit()
+
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+
     return {
         "message": "User deleted successfully"
     }

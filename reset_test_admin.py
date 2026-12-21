@@ -27,9 +27,9 @@ try:
             db.commit()
             print("Test admin password updated successfully.")
 
+except Exception:
+    db.rollback()
+    raise
+
 finally:
     db.close()
-
-"""
-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJqd3QtdGVzdEBleGFtcGxlLmNvbSIsImV4cCI6MTc5NDM4NTQ2M30.XX77cU0n-ieU9IQd_rYqwwDTe32UL8o5DGWwnV3hnv4
-"""
