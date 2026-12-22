@@ -69,10 +69,13 @@ def create_user(user: UserCreate, db: Session = Depends(get_db)):
 
     try:
         db.commit()
-        db.refresh(db_user)
+    
+
     except SQLAlchemyError:
         db.rollback()
         raise
+
+    db.refresh(db_user)
 
     return {
         "message" : "User created successfully",
@@ -111,7 +114,12 @@ def login(request: Request, user_data: UserLogin, db: Session = Depends(get_db))
         expires_at=expires_at
     )
     db.add(db_refresh_token)
-    db.commit()
+    try:
+        db.commit()
+
+    except SQLAlchemyError:
+        db.rollback()
+        raise
     
     return {
         "access_token": access_token,
@@ -204,7 +212,7 @@ def refresh_access_token(
 
     try: 
         db.commit()
-    except Exception:
+    except SQLAlchemyError:
         db.rollback()
         raise
 
@@ -355,7 +363,7 @@ def reset_password(
             detail="New password must be different"
         )
 
-    user.password = hash_password(request.new_password)
+    user.password = hash_password(reset_request.new_password)
     stored_token.used = True
     user.token_version += 1
 
@@ -388,7 +396,14 @@ def logout(
             SECRET_KEY,
             algorithms=[ALGORITHM]
         )
+
     except jwt.ExpiredSignatureError:
+        raise HTTPException(
+            status_code=401,
+            detail="Refresh token has expired"
+        )
+
+    except jwt.InvalidTokenError:
         raise HTTPException(
             status_code=401,
             detail="Invalid refresh token"
@@ -434,7 +449,7 @@ def logout(
     stored_token.revoked = True
     try:
         db.commit()
-    except Exception:
+    except SQLAlchemyError:
         db.rollback()
         raise
 
