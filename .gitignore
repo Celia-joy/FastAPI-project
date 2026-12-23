@@ -5,11 +5,21 @@ venv/
 __pycache__/
 *.pyc
 
-# Environment variables / secrets
+# Environment variables and secrets
 .env
+.env.*
+!.env.example
 
-# SQLite database
-app.db
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Temporary administrative and debugging scripts
+reset_test_admin.py
+check_columns.py
+check_database.py
+check_role.py
 
 # IDE
 .idea/
