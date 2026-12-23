@@ -510,8 +510,6 @@ def get_users(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role("admin"))
 ):
-    print("Authenticated user:", current_user.email)
-    print("User role:", current_user.role)
     users = db.query(User).all()
     return users
 
